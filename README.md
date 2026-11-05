@@ -1,144 +1,88 @@
 # zypper-auto-remove
 
-A small Bash wrapper that removes orphaned packages on openSUSE and other
-zypper-based systems. It fills the gap left by zypper having no single
-`autoremove` command the way `apt` does.
+A Bash script that removes orphaned packages on openSUSE, for anyone who wants an `apt autoremove` for zypper.
 
-It asks zypper for the list of unneeded packages, shows you that list, and
-passes it to `zypper remove`. zypper still prints its own transaction summary
-and still asks for confirmation unless you tell it not to.
+It asks zypper which installed packages nothing else needs (`zypper packages --unneeded`), filters that list, shows it to you, and hands the exact versions to `zypper remove`. Zypper still does the actual work and still shows you its own summary before anything is touched.
 
-## What "unneeded" actually means
+## Prerequisites
 
-`zypper packages --unneeded` reports installed packages that no other
-installed package requires. That is close to `apt autoremove`, but not the
-same thing, and the difference matters:
+- An openSUSE system with zypper: Tumbleweed, Leap, Slowroll, or whichever derivative uses zypper on a writable root.
+- bash 4.4 or newer.
+- root (sudo) for actual removal. `--dry-run` and `--list` work as a normal user.
+- rpm, which is always there on openSUSE. The script uses it to find which packages belong to the running kernel so it never offers to remove them.
+- snapper is optional. If it's installed along with snapper-zypp-plugin, you get a pre and post snapshot of the removal for free.
 
-- zypper's list is based on the current dependency graph, not on a separate
-  "manually installed" flag like apt and dpkg maintain. Results are usually
-  sensible but occasionally include things you installed on purpose.
-- Anything you installed directly that has no reverse dependencies can show
-  up here. Standalone tools are the usual example.
-- Removing orphans can orphan further packages, so one run does not always
-  drain the list. Use `--repeat`, or just run it again.
-
-Read the list before confirming. This script does not decide what is safe to
-delete; it only surfaces what zypper already believes is unused.
-
-## Requirements
-
-- openSUSE or another zypper-based distribution
-- Bash 4.4 or newer
-- root for the actual removal (`--dry-run` works as a normal user)
+Transactional systems (MicroOS, Aeon, Kalpa, Leap Micro) are not supported. The root filesystem is read-only there, so the script refuses and tells you to use `transactional-update pkg remove` instead.
 
 ## Install
 
-```bash
-curl -O https://raw.githubusercontent.com/NullAngst/zypper-auto-remove/main/zypper-auto-remove.sh
-chmod +x zypper-auto-remove.sh
-```
-
-Optionally put it on your `PATH`:
-
-```bash
-sudo install -m 755 zypper-auto-remove.sh /usr/local/bin/zypper-auto-remove
-```
+1. Clone the repo: `git clone https://github.com/NullAngst/zypper-auto-remove.git`
+2. Go into it: `cd zypper-auto-remove`
+3. Make it executable: `chmod +x zypper-auto-remove.sh`
+4. Optional, put it on your PATH: `sudo install -m 755 zypper-auto-remove.sh /usr/local/bin/zypper-auto-remove`, since `/usr/local/bin` is where hand-installed tools go and it stays out of zypper's way. Put it wherever you prefer.
 
 ## Usage
 
-See what would go, without touching anything:
-
-```bash
-./zypper-auto-remove.sh --dry-run
-```
-
-Remove, with zypper's normal confirmation prompt:
-
-```bash
-sudo ./zypper-auto-remove.sh
-```
-
-Remove without any prompt:
-
-```bash
-sudo ./zypper-auto-remove.sh --yes
-```
-
-Keep going until the orphan list is empty:
-
-```bash
-sudo ./zypper-auto-remove.sh --repeat
-```
+1. Look first: `zypper-auto-remove --dry-run`
+2. Read the list. Every line is a package, its version, and its arch.
+3. If something on it is a thing you use, keep it with `-x`: `zypper-auto-remove --dry-run -x 'python311*'`
+4. When the list looks right, run it for real: `sudo zypper-auto-remove`
+5. Zypper shows its own summary and asks. Answer it.
+5.5. If you used the default `--clean-deps`, zypper's summary can be longer than the script's list. Read zypper's summary, since that's the one that actually happens.
+6. Removing orphans can orphan more packages. Run it again, or use `--repeat` to keep going until the list is empty.
 
 ### Options
 
-| Option | Effect |
-| --- | --- |
-| `-n`, `--dry-run` | List candidates and exit. No root required. |
-| `-y`, `--yes` | Pass `--non-interactive` to zypper, so nothing prompts. |
-| `-k`, `--keep-deps` | Drop `--clean-deps`, so zypper removes only the listed packages. |
-| `-r`, `--repeat` | Re-scan and remove again until the list is empty (5 passes max). |
-| `-h`, `--help` | Usage summary. |
-| `-V`, `--version` | Version string. |
+- `-n`, `--dry-run`: show what would be removed and exit. No root needed.
+- `-l`, `--list`: print just the package names, one per line, and exit. Notes go to stderr, so stdout stays clean for piping.
+- `-y`, `--yes`: don't prompt. Passes `--non-interactive` to zypper.
+- `-k`, `--keep-deps`: don't pass `--clean-deps` to zypper. Only the listed packages go.
+- `-r`, `--repeat`: keep going until nothing is left, up to 5 passes. It stops early if a pass changes nothing.
+- `-x`, `--exclude PATTERN`: never remove packages whose name matches this shell glob. Use it as many times as you want. Quote the pattern so your shell doesn't expand it.
+- `-s`, `--skip-sensitive`: drop kernel, boot, driver and package-manager packages from the list instead of only warning about them.
+- `-m`, `--max N`: refuse to remove more than N packages in one pass. Default is 50. `-m 0` turns the limit off.
+- `-h`, `--help` and `-V`, `--version`.
+
+### Examples
+
+```
+# what's orphaned right now
+zypper-auto-remove -n
+
+# drain everything, but leave all python packages and anything boot related alone
+sudo zypper-auto-remove -r -s -x 'python3*'
+
+# just the names, for a script or a diff
+zypper-auto-remove -l > orphans.txt
+```
 
 ### Exit codes
 
-| Code | Meaning |
-| --- | --- |
-| 0 | Success, or nothing to remove |
-| 1 | Usage error, zypper missing, or zypper failed |
-| 2 | Removal succeeded, reboot required (zypper's 102) |
-| 3 | Removal succeeded, zypper must be restarted (zypper's 103) |
+- `0`: success, or nothing to do.
+- `1`: usage error, missing command, refused by `--max`, or zypper failed.
+- `2`: removal worked, but zypper says reboot.
+- `3`: removal worked, but zypper itself must be restarted. Run the script again after.
 
-## About `--clean-deps`
+## What it protects you from
 
-By default the script passes `--clean-deps`, which tells zypper to also drop
-dependencies that become unneeded as a result of the removal. That makes a
-single pass more thorough, but it means zypper can remove more than the list
-the script printed. zypper's own summary is authoritative; the script's list
-is a preview.
-
-Use `--keep-deps` if you want the removal confined to exactly what was shown.
+- The running kernel. Whatever package owns `/usr/lib/modules/$(uname -r)` is never offered for removal, so you can't pull the kernel you're booted on out from under yourself.
+- Removing every version of a multiversion package. The script passes `name.arch=version` to zypper, so only the exact version zypper flagged goes. An older kernel can go while the newer ones stay.
+- Explicitly installed packages. Only packages zypper marks `i` (installed as a dependency) are considered. `i+` (you installed it on purpose) is always kept.
+- Huge lists. More than 50 packages in one pass is refused until you raise `--max`. That limit is there for the case below.
+- A changed zypper output format. If the script can't find the S, Name, Version and Arch columns, it stops instead of guessing.
 
 ## Warnings
 
-- The script flags kernel, KMP, `dracut`, `grub2`, `systemd` and `glibc`
-  entries if they appear, but it does not block them. If you see a kernel
-  package in the list, stop and figure out why before continuing.
-- `--yes` skips your last chance to review the transaction. It is meant for
-  cases where you already ran `--dry-run` and know what is going to happen,
-  not for cron.
-- Old kernels are better handled by `purge-kernels` and the
-  `multiversion.kernels` setting in `/etc/zypp/zypp.conf`.
-- Nothing here is reversible in-place. Reinstalling is the only undo.
+Zypper only knows what you installed on purpose if it recorded that at install time. On a system installed from an image, migrated from another release, or set up by a tool that didn't mark packages as user-installed, the unneeded list can include things you use every day. That's what `--max` is for. If you hit the limit on your first run, assume the list is wrong until you've read every line.
 
-## How the parsing works, and where it can break
+DO NOT RUN WITH `-y` UNTIL YOU HAVE READ A DRY RUN ON THAT MACHINE.
 
-`zypper packages --unneeded` has no machine-readable output mode, so the
-script parses the human-readable table:
+`-y` with the default `--clean-deps` means zypper removes the list plus whatever it decides is now unneeded, without asking. That's fine once you trust the list. It's a bad idea on a box you haven't looked at.
 
-```
-S  | Repository | Name    | Version | Arch
----+------------+---------+---------+-------
-i  | Main Repo  | libfoo1 | 1.2-3   | x86_64
-```
+The sensitive-package warning is a name match against a short list (kernel, grub2, shim, dracut, systemd, glibc, zypper, rpm, firmware, nvidia, snapper, NetworkManager and similar). Plenty of packages that matter to you won't be on it, so read the whole list anyway.
 
-Specifics:
+## Undoing it
 
-- `LC_ALL=C` is forced so translated output does not shift anything.
-- Rows are accepted only if the status column is exactly `i` or `i+`.
-- The name is read as the third field from the right, not the third from the
-  left, so a repository alias containing a `|` cannot shift the column.
-- Names are checked against `^[A-Za-z0-9][A-Za-z0-9._+-]*$`. Anything that
-  fails is skipped with a warning on stderr rather than handed to `zypper
-  remove`.
-- Duplicates (the same package listed for several architectures or repos) are
-  collapsed.
+If snapper-zypp-plugin is installed, the script tells you a pre and post snapshot will be taken. Find them with `sudo snapper list` and roll back with `sudo snapper undochange PRE..POST`, or whichever rollback method you use. Without snapper, `/var/log/zypp/history` has every package that was removed, and you can reinstall from that.
 
-This is still table scraping. If a future zypper release changes the column
-layout, the script will either find nothing or warn about unparseable
-entries; it should not silently remove the wrong thing, but check a
-`--dry-run` after a major zypper upgrade.
-
-If zypper itself fails while listing, the script exits non-zero instead of
-treating the empty output as "nothing to do".
+Now the orphans are gone, the running kernel is untouched, and zypper's history log has a record of everything that left. Tinker with the exclude patterns and the sensitive list as you see fit.
