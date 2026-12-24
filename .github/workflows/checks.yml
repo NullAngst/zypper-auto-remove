@@ -1,0 +1,47 @@
+name: Checks
+
+# Checks only. Nothing here builds or releases anything.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # So the checks can be rerun against whatever zypper openSUSE ships today
+  workflow_dispatch:
+
+# Reading the code is all these jobs do, so that's all their token can do
+permissions:
+  contents: read
+
+jobs:
+  scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: shellcheck
+        run: shellcheck ./*.sh tests/*.sh
+
+      # Called through bash, since uploads through the web UI drop the
+      # executable bit
+      - name: Tests with a fake zypper
+        run: bash tests/fake_zypper_test.sh
+
+  opensuse:
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [tumbleweed, leap]
+    runs-on: ubuntu-latest
+    container: opensuse/${{ matrix.image }}
+    steps:
+      # checkout needs tar and gzip, and the images don't have them all
+      - name: Install the tools the tests use
+        run: zypper --non-interactive install tar gzip gawk rpm-build
+
+      - uses: actions/checkout@v7
+
+      - name: Tests with a fake zypper
+        run: bash tests/fake_zypper_test.sh
+
+      - name: Tests with the real zypper
+        run: DISPOSABLE_SYSTEM=1 bash tests/real_zypper_test.sh

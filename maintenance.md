@@ -1,29 +1,41 @@
 # Maintenance
 
-Run through this every couple of months, or right after a big zypper or openSUSE release. It takes about ten minutes on an openSUSE box.
+How to check zypper-auto-remove every couple of months, or right after a big zypper or openSUSE release.
 
-## Prerequisites
+Last checked: not yet
 
-- An openSUSE machine or VM with zypper, the same kind of system people run this on.
-- shellcheck: `sudo zypper install ShellCheck`, or `pip install shellcheck-py` if you'd rather.
+## What can go stale
 
-## Checks
+* The table `zypper packages --unneeded` prints. `list_unneeded` finds its columns by name. If a name changes, the script stops with "format may have changed".
+* The XML summary `zypper --xmlout remove --dry-run` prints. `plan_removal` reads the `<to-remove>` part. If that changes, the script stops the same way.
+* zypper's exit codes: 102, 103, 104, 106, 107 and 4 through 8. If one changes meaning, a good removal looks failed, or the other way around.
+* The kernel's module folder, `/usr/lib/modules`. If openSUSE moves it, the running kernel loses its protection and the script warns about it on every run.
+* The `SENSITIVE` list at the top of the script. New boot tools show up over time (sdbootutil did).
+* The versions of the actions in `.github/workflows/checks.yml`. GitHub shuts old ones off eventually, and the checks fail when it does.
 
-1. Lint it: `shellcheck zypper-auto-remove.sh`. It must come back with no output. The two `SC2053` disables are on purpose, since those lines are glob matches.
-2. Check the zypper table still looks the same: `LC_ALL=C zypper --no-refresh packages --unneeded | head`. You want a header row with `S`, `Name`, `Version` and `Arch` columns separated by `|`. If the names changed, update the awk block in `list_unneeded`.
-3. Compare the script against zypper directly: `zypper-auto-remove -l` and the Name column from step 2 should match, minus anything the script tells you it kept.
-4. Check the version syntax still works, without removing anything. Take one line from a dry run and run `sudo zypper --no-refresh remove --dry-run -- 'NAME.ARCH=VERSION'`. Zypper should resolve exactly that one package. If it says it can't find it, the `PKG_SPECS` format in `collect_packages` needs changing.
-5. Check the running-kernel lookup: `rpm -qf /usr/lib/modules/$(uname -r)`. It should print the kernel package. If openSUSE moves the module directory again, add the new path to the loop in `load_running_kernel`.
-6. Check zypper's exit codes: `man zypper`, then search for `EXIT CODES`. The script relies on 102 (reboot needed), 103 (restart zypper), 104 (capability not found), 106 (repos skipped) and 5, 6, 7, 8 for its hints. If any changed meaning, update `list_unneeded`, `remove_packages` and `zypper_hint`.
-7. Review the `SENSITIVE` list at the top of the script. New boot tools show up over time (sdbootutil did). Add anything that would leave the machine unbootable or without a package manager if it vanished.
-8. Do one real run on a machine you don't mind fixing: `sudo zypper-auto-remove -k` with a small list, and confirm zypper removes what was shown.
+## Every couple of months
 
-## Updating
+1. Run the checks against today's openSUSE: on GitHub go to Actions, click Checks, then Run workflow. All three jobs should turn green. They run shellcheck, then test the script against the real zypper in Tumbleweed and Leap containers. That covers the table, the XML, the exit codes and the version syntax.
+2. On your own openSUSE machine, check the kernel lookup: `rpm -qf "/usr/lib/modules/$(uname -r)"`. It should print a kernel package.
+3. Do a dry run there: `sudo zypper_auto_remove --dry-run`. It should list packages or say there are none, with no "format may have changed" and no kernel warning.
+4. Compare it with zypper: `zypper --no-refresh packages --unneeded`. Every name there should be in the dry run, or in a "keeping" line.
+5. Read the `SENSITIVE` list. Add anything that would leave the machine unbootable, offline or without a package manager if it vanished.
+6. Change the "Last checked" date at the top.
 
-1. Make your changes.
-1.5. Re-run checks 1 through 4 at minimum.
-2. Bump `VERSION` near the top of the script.
-3. Add an entry to `changes.md` in the same format as the others: date, update type, bullet list, reasons.
-4. Commit and push.
+## If something is wrong
 
-If a check fails and you can't fix it right away, the safe fallback is `zypper packages --unneeded` and a manual `zypper remove`. Don't ship a version that parses the table wrong.
+* "could not find the S, Name, Version and Arch columns": look at `LC_ALL=C zypper --no-refresh packages --unneeded | head` and update the awk block in `list_unneeded`.
+* "could not find the summary in zypper's XML output": look at `sudo zypper --no-refresh --non-interactive --xmlout remove --dry-run -- NAME` for a package you have installed, and update the awk block in `plan_removal`. It removes nothing.
+* zypper says "No provider of" a package that is installed: the version syntax changed. Look up `remove` in `man zypper` and fix `PKG_SPECS` in `collect_packages`.
+* `rpm -qf` says the module folder isn't owned by any package: find where the kernel keeps its modules now with `rpm -ql kernel-default | grep modules | head`, and add that path to the loop in `load_running_kernel`.
+* zypper exits with a code the script calls a failure, but the packages are gone: look it up under EXIT CODES in `man zypper` and add it to `remove_packages`.
+
+If you can't fix it right away, use `zypper packages --unneeded` and a manual `zypper remove` in the meantime. DON'T SHIP A VERSION THAT READS ZYPPER'S OUTPUT WRONG.
+
+## When you change something
+
+1. Lint it: `shellcheck *.sh tests/*.sh`. I get it from `sudo zypper install ShellCheck`. There should be no output.
+2. Run the tests that need nothing installed: `bash tests/fake_zypper_test.sh`. The last line should say `0 failed`.
+3. Run the ones with the real zypper in a throwaway container, since they install and remove packages. I use podman, docker takes the same options: `podman run --rm -v "$PWD:/repo:ro" opensuse/tumbleweed sh -c 'zypper -n install rpm-build gawk && DISPOSABLE_SYSTEM=1 bash /repo/tests/real_zypper_test.sh'`. The last line should say `0 failed`. Opening a pull request runs the same tests.
+4. Add an entry to `CHANGELOG.md`.
+5. If the update is a release, set `VERSION` near the top of the script to match its tag.
