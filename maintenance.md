@@ -37,5 +37,4 @@ If you can't fix it right away, use `zypper packages --unneeded` and a manual `z
 1. Lint it: `shellcheck *.sh tests/*.sh`. I get it from `sudo zypper install ShellCheck`. There should be no output.
 2. Run the tests that need nothing installed: `bash tests/fake_zypper_test.sh`. The last line should say `0 failed`.
 3. Run the ones with the real zypper in a throwaway container, since they install and remove packages. I use podman, docker takes the same options: `podman run --rm -v "$PWD:/repo:ro" opensuse/tumbleweed sh -c 'zypper -n install rpm-build gawk && DISPOSABLE_SYSTEM=1 bash /repo/tests/real_zypper_test.sh'`. The last line should say `0 failed`. Opening a pull request runs the same tests.
-4. Add an entry to `CHANGELOG.md`.
-5. If the update is a release, set `VERSION` near the top of the script to match its tag.
+4. Add an entry to `CHANGELOG.md`, and set `VERSION` near the top of the script to the same date. There are no releases, so that date is how you tell which copy is installed.

@@ -13,7 +13,8 @@ set -euo pipefail
 shopt -s inherit_errexit
 
 PROGNAME=${0##*/}
-VERSION=3.0.0
+# Date of the newest CHANGELOG.md entry. There are no releases to number.
+VERSION=2026.12.23
 
 NAME_RE='^[A-Za-z0-9][A-Za-z0-9._+-]*$'
 EDITION_RE='^[A-Za-z0-9._+~^:-]+$'

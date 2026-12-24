@@ -41,7 +41,7 @@ Now the orphans are gone, the running kernel is untouched, and `/var/log/zypp/hi
 * `-x`, `--exclude PATTERN`: never remove packages whose name matches this shell glob. Use it as many times as you want. Quote the pattern so your shell doesn't expand it.
 * `-s`, `--skip-sensitive`: keep kernel, boot, driver, network and package-manager packages instead of only warning about them.
 * `-m`, `--max N`: refuse to remove more than N packages in one pass, dependencies included. Default is 50. `-m 0` turns the limit off.
-* `-h`, `--help` and `-V`, `--version`.
+* `-h`, `--help` and `-V`, `--version`. The version is the date of the update, same as in the changelog.
 
 ### Examples
 

@@ -15,6 +15,7 @@ Format: [Better Changelogs](https://github.com/NullAngst/Better_Changelogs)
 * Fixed `--max` with a number too big for bash turning the limit off.
 * Changed `--dry-run` as root to show the dependencies that would go too, with a total. Without root zypper won't say, so the script points that out.
 * Changed the count at the end to what is really gone according to rpm. It used to be how many packages were asked for, which was wrong whenever dependencies went too.
+* Changed `--version` to print the date of the update instead of 3.0.0, since this is a single script without releases.
 * Changed the snapshot notice to check that snapper has a config for the root filesystem.
 * Added cryptsetup, lvm2, mdadm, efibootmgr, selinux-policy, systemd-networkd, openssh-server and the sdbootutil subpackages to the sensitive list.
 * Added tests, and a GitHub Actions workflow that runs them on Tumbleweed and Leap with the real zypper.
